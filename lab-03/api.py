@@ -1,5 +1,6 @@
 from flask import Flask, request, jsonify
 from cipher.rsa import RSACipher
+from cipher.ecc import ECCCipher
 
 app = Flask(__name__)
 
@@ -117,6 +118,64 @@ def rsa_verify_signature():
         return jsonify({'is_verified': False})
 
     is_verified = rsa_cipher.verify(message, signature, public_key)
+    return jsonify({'is_verified': is_verified})
+
+
+# ECC CIPHER ALGORITHM
+ecc_cipher = ECCCipher()
+
+
+def load_ecc_keys_or_error():
+    """Đọc khóa ECC. Trả về (private_key, public_key, None)
+    hoặc (None, None, response_lỗi) nếu chưa tạo khóa."""
+    try:
+        private_key, public_key = ecc_cipher.load_keys()
+        return private_key, public_key, None
+    except FileNotFoundError:
+        error = jsonify({'error': 'Keys not found. Please generate keys first'})
+        return None, None, (error, 400)
+
+
+@app.route('/api/ecc/generate_keys', methods=['GET'])
+def ecc_generate_keys():
+    ecc_cipher.generate_keys()
+    return jsonify({'message': 'Keys generated successfully'})
+
+
+@app.route('/api/ecc/sign', methods=['POST'])
+def ecc_sign_message():
+    data = request.json
+    message = data['message']
+
+    private_key, _, error = load_ecc_keys_or_error()
+    if error:
+        return error
+
+    try:
+        signature = ecc_cipher.sign(message, private_key)
+    except UnicodeEncodeError:
+        return jsonify({'error': 'Message must contain ASCII characters only'}), 400
+
+    return jsonify({'signature': signature.hex()})
+
+
+@app.route('/api/ecc/verify', methods=['POST'])
+def ecc_verify_signature():
+    data = request.json
+    message = data['message']
+    signature_hex = data['signature']
+
+    _, public_key, error = load_ecc_keys_or_error()
+    if error:
+        return error
+
+    try:
+        signature = bytes.fromhex(signature_hex)
+    except ValueError:
+        # Chữ ký không đúng định dạng hex thì coi là xác thực thất bại
+        return jsonify({'is_verified': False})
+
+    is_verified = ecc_cipher.verify(message, signature, public_key)
     return jsonify({'is_verified': is_verified})
 
 
